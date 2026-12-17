@@ -1,22 +1,19 @@
 # Telegram downloads setup
 
-The ECE app and web version read a public file catalog from a Cloudflare Worker. Files stay in your Telegram channel. The bot copies a requested channel post into the requesting user's private chat. The bot token is only stored as a Cloudflare Worker secret.
+The ECE app and web version read a public file catalog from a Cloudflare Worker. Files stay in your Telegram channel; Cloudflare stores course details, material names, and Telegram post IDs in KV. In the bot, people choose a course and then a material. The bot copies the selected channel post into the requesting user's private chat. The bot token is only stored as a Cloudflare Worker secret.
 
 ## 1. Create the Telegram bot and channel
 
 1. Your public archive already exists as **@ECEFilesArchive**. Anyone can view its posts.
 2. Since the earlier bot token was pasted into chat, revoke it in **@BotFather** and generate a replacement. Do not paste the new token into chat, the app, or a public message.
 3. Add the bot to **@ECEFilesArchive** as an administrator so it receives channel posts. It does not need permission to post, edit, or delete messages.
-4. Post only files you have permission to share. Use this exact caption pattern:
+4. Post course materials in order. Start each course with a text-only heading containing its course code and title, for example:
 
-   `COURSE_CODE | TYPE | TITLE`
+   `ECEg 3202 | Introduction to Communication Systems`
 
-   Examples:
+   Then post the course's files and materials. They will be assigned to that course until the next recognized course heading. A material post can have a caption; otherwise the bot uses its filename as the material name. The bot also accepts the older per-file caption format `COURSE_CODE | TYPE | TITLE`.
 
-   - `ECEg 3102 | Lecture notes | Chapter 1`
-   - `CSEg 1104 | Software | Python installer`
-
-   The course code must match a course in the app. Any nonempty type and title are accepted. Posts without a matching caption and a file attachment are ignored.
+   Course codes must match a course in the app. Text headings without a valid course code are ignored, and materials posted before the first recognized heading are not cataloged.
 
 ## 2. Add the bot secrets and connect Telegram
 
@@ -47,27 +44,28 @@ $plainWebhookSecret = [System.Net.NetworkCredential]::new('', $secureWebhookSecr
 $body = @{
   url = "$workerUrl/webhook"
   secret_token = $plainWebhookSecret
-  allowed_updates = @('message', 'channel_post', 'edited_channel_post')
+  max_connections = 1
+  allowed_updates = @('message', 'channel_post', 'edited_channel_post', 'callback_query')
 } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$botToken/setWebhook" -ContentType 'application/json' -Body $body
 ```
 
-The response should show `ok: true`. A request to `$workerUrl/api/files` should return an empty JSON array until you post a correctly captioned file.
+The response should show `ok: true`. Include `callback_query` in `allowed_updates`; the bot uses callback queries for its browse buttons. A request to `$workerUrl/api/files` returns an empty JSON array until the Worker processes course headings and their following materials.
 
-## 3. Connect the bot and publish the web version
+## 3. Publish the web version
 
-Edit `app/src/main/assets/telegram-config.js` and set the bot's public username (without `@`). The Worker URL and archive channel are already filled in:
+The Worker discovers the bot's public username through Telegram, so website links can open the bot without putting a token in the site. On a course page, **Open Course Archive** opens the bot directly to that course's material list; **Get file** sends the selected item. `botUsername` in `telegram-config.js` is an optional override; leave it blank normally. The Worker URL and archive channel are already filled in:
 
 ```js
 window.ECE_DOWNLOAD_CONFIG = {
   apiBaseUrl: 'https://ece-downloads.yidotakele.workers.dev',
-  botUsername: 'your_bot_username'
+  botUsername: ''
 };
 ```
 
-The username is public connection information, not a secret. Do not add the bot token to this file. Publish the same static assets used by Android as the web version. In Cloudflare, use **Workers & Pages → Create application → Upload your static files**, and upload the contents of `app/src/main/assets` as a Pages project named `ece-map`.
+Never add the bot token to this file. Publish the same static assets used by Android as the web version. In Cloudflare, use **Workers & Pages → Create application → Upload your static files**, and upload the contents of `app/src/main/assets` as a Pages project named `ece-map`.
 
-After changing `telegram-config.js`, upload the static assets again. To use downloads in the Android app, build and install a new APK after that change:
+After changing any static asset, including `app.js` or `telegram-config.js`, upload the static assets again. To use downloads in the Android app, build and install a new APK after that change:
 
 ```powershell
 cd ..
@@ -76,7 +74,9 @@ cd ..
 
 ## 4. Keep the catalog current
 
-Post each new file in the channel with the caption pattern above. The Worker indexes new and edited channel posts. The app lists files under the matching course; **Get file** opens the bot with that post's ID. The user must press **Start** in Telegram once, after which the bot sends the requested file privately. The public channel remains available as the archive.
+Post each new course heading before its materials. The Worker indexes new and edited channel posts in order. In the bot, `/start` opens the course list; choosing a course shows its materials, and choosing a material sends it privately. On the website, **Open Course Archive** opens the bot on the selected course, while **Get file** opens the bot with the material's post ID. If this is the user's first time, they must press **Start** once and Telegram sends the requested material privately. The public channel remains available as the archive.
+
+The Telegram Bot API does not replay a channel's earlier history when a webhook is registered. Materials that were posted before this Worker version can only be added to the catalog if they are reposted after the new Worker is deployed, in the intended heading-then-material order.
 
 If a file is removed from the channel, remove its catalog entry by deleting its KV key named `file:<message_id>` in the Cloudflare dashboard. Telegram does not send bots a channel-post deletion update.
 
@@ -84,6 +84,6 @@ If a file is removed from the channel, remove its catalog entry by deleting its 
 
 - `CHANNEL_ID` in `telegram-worker/wrangler.toml`: public channel username, including the leading `@`.
 - `FILES` in `telegram-worker/wrangler.toml`: Cloudflare KV binding for the catalog.
-- `BOT_TOKEN` Worker secret: token from BotFather.
+- `BOT_TOKEN` Worker secret: replacement token from BotFather. The Worker also recognizes the existing `ECEFileBot_TOKEN` secret name during migration.
 - `WEBHOOK_SECRET` Worker secret: value used when registering the Telegram webhook.
 - `apiBaseUrl`, `botUsername`, and `channelUsername` in `telegram-config.js`: public settings consumed by the app and web page.

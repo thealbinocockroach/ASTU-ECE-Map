@@ -667,6 +667,55 @@ h1,h2,h3,p {
     padding-top:17px;
     border-top:1px dashed var(--soft-line);
 }
+.archive-browser {
+    margin:18px 0 30px;
+    padding:clamp(14px,3vw,24px);
+    border:1.5px solid var(--line);
+    background:var(--card);
+    box-shadow:4px 4px 0 var(--line);
+}
+.archive-tools {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;
+    gap:12px;
+    margin-bottom:12px;
+}
+.archive-status {
+    margin:12px 0;
+    color:var(--muted);
+    font:9px var(--mono);
+    letter-spacing:.04em;
+}
+.archive-tree { display:grid; gap:12px; }
+.archive-year,.archive-semester,.archive-course { border:1px solid var(--soft-line); }
+.archive-year { background:var(--paper); }
+.archive-year > summary,.archive-semester > summary,.archive-course > summary {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    cursor:pointer;
+    list-style:none;
+}
+.archive-year > summary::-webkit-details-marker,.archive-semester > summary::-webkit-details-marker,.archive-course > summary::-webkit-details-marker { display:none; }
+.archive-year > summary { padding:15px; background:var(--lime); font:600 14px var(--display); }
+.archive-year > summary small,.archive-semester > summary small,.archive-course > summary small {
+    flex:none;
+    color:var(--muted);
+    font:9px var(--mono);
+    letter-spacing:.03em;
+}
+.archive-semesters { display:grid; gap:9px; padding:12px; }
+.archive-semester { background:var(--card); }
+.archive-semester > summary { padding:13px; font:500 11px var(--mono); }
+.archive-courses { display:grid; gap:8px; padding:0 10px 10px; }
+.archive-course { background:var(--paper); }
+.archive-course > summary { padding:11px; font-size:11px; font-weight:600; }
+.archive-materials { display:grid; gap:7px; padding:0 8px 8px; }
+.archive-materials .download-row { gap:8px; padding:9px; }
+.archive-materials .download-button { padding:7px 8px; font-size:8px; }
+.archive-hero .detail-sub { max-width:650px; }
 .download-heading {
     display:flex;
     justify-content:space-between;
@@ -1164,6 +1213,10 @@ h1,h2,h3,p {
         padding:6px;
     }
     .tools-row {
+        gap:8px;
+    }
+    .archive-tools {
+        grid-template-columns:minmax(0,1fr) auto;
         gap:8px;
     }
     .search-box {

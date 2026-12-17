@@ -277,7 +277,13 @@ const coursesByCode = new Map(
 const courseList = document.getElementById('courseList');
 const yearFilter = document.getElementById('yearFilter');
 const searchInput = document.getElementById('searchInput');
+const archiveList = document.getElementById('archiveList');
+const archiveSearch = document.getElementById('archiveSearch');
+const archiveYearFilter = document.getElementById('archiveYearFilter');
 let activeCourse = null;
+let archiveCatalogFiles = null;
+let archiveCatalogPromise = null;
+let archiveBotUsername = '';
 const savedCourseMapScrollY = Number(localStorage.getItem('campus-scroll-courses')) || 0;
 const savedExitExamScrollY = Number(localStorage.getItem('campus-scroll-exam')) || 0;
 let allCoursesScrollY = Math.max(0, savedCourseMapScrollY);
@@ -287,6 +293,20 @@ const collapsedSemesters = new Set();
 let restoringScrollPosition = false;
 let scrollSaveFrame = 0;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('a[href]');
+  if (!link || link.hasAttribute('download')) return;
+  let destination;
+  try {
+    destination = new URL(link.href, window.location.href);
+  } catch {
+    return;
+  }
+  if (destination.origin === window.location.origin) return;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+}, true);
 
 const exitExamAreas = [
   {
@@ -3592,10 +3612,6 @@ function renderDetail() {
   const prerequisite = prerequisiteWithTitles(course.prerequisite || 'Not specified');
 
   const outline = courseOutlines[normalizeCode(course.code)];
-  const downloadConfig = getDownloadConfig();
-  const archiveUrl = downloadConfig.channelUsername
-    ? `https://t.me/${encodeURIComponent(downloadConfig.channelUsername)}`
-    : '';
   const detailContent = outline
     ? `<p class="course-description">${escapeHtml(outline.description || 'The PDF does not provide a course synopsis.')}</p>${renderCourseChapters(course, outline)}`
     : `<p class="course-description">A detailed topic breakdown will be added when its course outline is provided.</p>`;
@@ -3617,7 +3633,7 @@ function renderDetail() {
     <div>${supportingContent}${outline ? '' : `<div class="detail-aside"><b>COURSE DETAILS</b>Course breakdown will be added when its outline is provided.</div>`}</div>
     <div><article class="detail-panel"><p class="eyebrow">COURSE OUTLINE</p><h2 class="panel-title">Chapters</h2>${detailContent}
       <section class="course-downloads" aria-live="polite" data-downloads-for="${escapeHtml(course.code)}">
-        <div class="download-heading"><div><p class="eyebrow">STUDY FILES</p><h3>Files for this course</h3></div><div class="download-tools">${archiveUrl ? `<a class="archive-link" href="${escapeHtml(archiveUrl)}" data-telegram-link="${escapeHtml(archiveUrl)}">OPEN ARCHIVE ↗</a>` : ''}<span class="download-count">…</span></div></div>
+        <div class="download-heading"><div><p class="eyebrow">STUDY FILES</p><h3>Files for this course</h3></div><div class="download-tools"><a class="download-button course-bundle-button" href="#" target="_blank" rel="noopener noreferrer" data-course-bundle="${escapeHtml(normalizeCode(course.code))}" aria-disabled="true" hidden>GET COURSE FILES ↗</a><a class="archive-link" href="#" data-course-archive="${escapeHtml(normalizeCode(course.code))}" aria-disabled="true">LOADING ARCHIVE…</a><span class="download-count">…</span></div></div>
         <p class="download-status">Checking the Telegram catalog…</p>
         <div class="download-list"></div>
       </section>
@@ -3661,7 +3677,9 @@ async function loadCourseFiles(courseCode) {
   const list = section.querySelector('.download-list');
   const count = section.querySelector('.download-count');
   const { apiBaseUrl, botUsername: configuredBotUsername } = getDownloadConfig();
+  let resolvedBotUsername = configuredBotUsername;
   if (!apiBaseUrl) {
+    updateCourseArchiveLink(section, courseCode, configuredBotUsername);
     status.textContent = 'Telegram downloads will appear here after setup.';
     count.textContent = '0 FILES';
     return;
@@ -3675,34 +3693,165 @@ async function loadCourseFiles(courseCode) {
       configuredBotUsername ? Promise.resolve(configuredBotUsername) : getBotUsername(apiBaseUrl)
     ]);
     const botUsername = configuredBotUsername || detectedUsername;
+    resolvedBotUsername = botUsername;
+    updateCourseArchiveLink(section, courseCode, botUsername);
     if (!response.ok) throw new Error('Catalog unavailable');
     const files = await response.json();
     if (!Array.isArray(files) || !getSection()) return;
     count.textContent = `${files.length} FILE${files.length === 1 ? '' : 'S'}`;
     if (!files.length) {
+      updateCourseBundleLink(section, courseCode, botUsername, false);
       status.textContent = 'No files have been posted for this course yet.';
       return;
     }
+    updateCourseBundleLink(section, courseCode, botUsername, true);
     status.textContent = '';
     list.innerHTML = files.map((file, index) => {
-      const requestUrl = botUsername
-        ? `https://t.me/${encodeURIComponent(botUsername)}?start=${encodeURIComponent(file.id)}`
-        : `https://t.me/${encodeURIComponent(getDownloadConfig().channelUsername)}/${encodeURIComponent(file.id)}`;
-      const actionLabel = botUsername ? 'GET FILE ↗' : 'VIEW IN CHANNEL ↗';
-      return `<article class="download-row"><span class="download-index">${String(index + 1).padStart(2, '0')}</span><div class="download-info"><strong>${escapeHtml(file.title)}</strong><small>${escapeHtml(file.type)} · ${escapeHtml(file.courseCode)}</small></div><a class="download-button" href="${escapeHtml(requestUrl)}" data-telegram-link="${escapeHtml(requestUrl)}">${actionLabel}</a></article>`;
+      return `<article class="download-row"><span class="download-index">${String(index + 1).padStart(2, '0')}</span><div class="download-info"><strong>${escapeHtml(file.title)}</strong><small>${escapeHtml(file.type)} · ${escapeHtml(file.courseCode)}</small></div></article>`;
     }).join('');
   } catch {
+    updateCourseArchiveLink(section, courseCode, resolvedBotUsername);
     status.textContent = 'The Telegram file catalog is temporarily unavailable.';
     count.textContent = '—';
   }
+}
+
+function updateCourseBundleLink(section, courseCode, botUsername, hasFiles) {
+  const link = section.querySelector('[data-course-bundle]');
+  if (!link) return;
+  const username = String(botUsername || '').replace(/^@/, '');
+  const url = username ? `https://t.me/${encodeURIComponent(username)}?start=coursefiles_${encodeURIComponent(normalizeCode(courseCode))}` : '';
+  link.hidden = !hasFiles || !url;
+  if (!url) return;
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.dataset.telegramLink = url;
+  link.removeAttribute('aria-disabled');
+}
+
+async function openStudyArchive() {
+  activeCourse = null;
+  showView('archive', false);
+  if (archiveCatalogFiles) {
+    renderArchiveCatalog();
+    return;
+  }
+  if (archiveCatalogPromise) return archiveCatalogPromise;
+
+  const status = document.getElementById('archiveStatus');
+  status.textContent = 'Loading books and course materials…';
+  const { apiBaseUrl, botUsername: configuredBotUsername } = getDownloadConfig();
+  if (!apiBaseUrl) {
+    status.textContent = 'The course archive is not connected yet.';
+    return;
+  }
+
+  archiveCatalogPromise = (async () => {
+    try {
+      const [response, detectedUsername] = await Promise.all([
+        fetch(`${apiBaseUrl}/api/files`),
+        configuredBotUsername ? Promise.resolve(configuredBotUsername) : getBotUsername(apiBaseUrl)
+      ]);
+      if (!response.ok) throw new Error('Catalog unavailable');
+      const files = await response.json();
+      if (!Array.isArray(files)) throw new Error('Invalid catalog');
+      archiveCatalogFiles = files;
+      archiveBotUsername = configuredBotUsername || detectedUsername || '';
+      renderArchiveCatalog();
+    } catch {
+      status.textContent = 'The course archive is temporarily unavailable. Try opening it again in a moment.';
+      archiveList.innerHTML = '';
+    } finally {
+      archiveCatalogPromise = null;
+    }
+  })();
+  return archiveCatalogPromise;
+}
+
+function renderArchiveCatalog() {
+  const status = document.getElementById('archiveStatus');
+  const total = document.getElementById('archiveTotal');
+  const query = archiveSearch.value.trim().toLocaleLowerCase();
+  const selectedYear = archiveYearFilter.value;
+  const groups = new Map();
+  let visibleFiles = 0;
+
+  for (const file of archiveCatalogFiles || []) {
+    const course = coursesByCode.get(normalizeCode(file.courseCode));
+    if (!course || (selectedYear !== 'all' && String(course.year) !== selectedYear)) continue;
+    const searchable = `${file.title} ${file.type} ${file.courseCode} ${course.title}`.toLocaleLowerCase();
+    if (query && !searchable.includes(query)) continue;
+
+    const semester = course.semester || 'Semester I';
+    if (!groups.has(course.year)) groups.set(course.year, new Map());
+    const semesters = groups.get(course.year);
+    if (!semesters.has(semester)) semesters.set(semester, new Map());
+    const courses = semesters.get(semester);
+    const code = normalizeCode(file.courseCode);
+    if (!courses.has(code)) courses.set(code, { course, files: [] });
+    courses.get(code).files.push(file);
+    visibleFiles++;
+  }
+
+  total.textContent = `${archiveCatalogFiles?.length || 0} MATERIALS`;
+  if (!visibleFiles) {
+    status.textContent = archiveCatalogFiles?.length
+      ? 'No materials match those filters.'
+      : 'No course materials have been added yet.';
+    archiveList.innerHTML = '';
+    return;
+  }
+  status.textContent = `${visibleFiles} MATERIAL${visibleFiles === 1 ? '' : 'S'} · ${query || selectedYear !== 'all' ? 'FILTERED VIEW' : 'ALL COURSES'}`;
+
+  const forceOpen = query || selectedYear !== 'all';
+  archiveList.innerHTML = [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([year, semesters]) => {
+    const semesterMarkup = [...semesters.entries()].sort((a, b) => semesterOrder(a[0]) - semesterOrder(b[0])).map(([semester, courses]) => {
+      const coursesMarkup = [...courses.values()].sort((a, b) => a.course.title.localeCompare(b.course.title)).map(({ course, files }) => {
+        const sortedFiles = files.sort((a, b) => a.title.localeCompare(b.title));
+        const requestUrl = archiveBotUsername
+          ? `https://t.me/${encodeURIComponent(archiveBotUsername)}?start=coursefiles_${encodeURIComponent(normalizeCode(course.code))}`
+          : '';
+        const bundleAction = requestUrl
+          ? `<a class="download-button archive-bundle-button" href="${escapeHtml(requestUrl)}" target="_blank" rel="noopener noreferrer" data-telegram-link="${escapeHtml(requestUrl)}">GET COURSE FILES ↗</a>`
+          : '<p class="download-status">Open Telegram to get this course’s files.</p>';
+        const fileRows = sortedFiles.map((file, index) => {
+          return `<article class="download-row"><span class="download-index">${String(index + 1).padStart(2, '0')}</span><div class="download-info"><strong>${escapeHtml(file.title)}</strong><small>${escapeHtml(file.type)} · ${escapeHtml(file.courseCode)}</small></div></article>`;
+        }).join('');
+        return `<details class="archive-course"${forceOpen ? ' open' : ''}><summary><span>${escapeHtml(course.code)} · ${escapeHtml(course.title)}</span><small>${files.length} MATERIAL${files.length === 1 ? '' : 'S'}</small></summary><div class="archive-materials">${bundleAction}${fileRows}</div></details>`;
+      }).join('');
+      const materialCount = [...courses.values()].reduce((sum, entry) => sum + entry.files.length, 0);
+      return `<details class="archive-semester"${forceOpen ? ' open' : ''}><summary><span>${escapeHtml(semester)}</span><small>${materialCount} MATERIAL${materialCount === 1 ? '' : 'S'}</small></summary><div class="archive-courses">${coursesMarkup}</div></details>`;
+    }).join('');
+    const materialCount = [...semesters.values()].reduce((sum, courses) => sum + [...courses.values()].reduce((part, entry) => part + entry.files.length, 0), 0);
+    return `<details class="archive-year" open><summary><span>Year ${year}</span><small>${materialCount} MATERIAL${materialCount === 1 ? '' : 'S'}</small></summary><div class="archive-semesters">${semesterMarkup}</div></details>`;
+  }).join('');
+}
+
+function semesterOrder(semester) {
+  if (/semester\s*i{2}\b/i.test(semester)) return 2;
+  if (/summer/i.test(semester)) return 3;
+  return 1;
+}
+
+function updateCourseArchiveLink(section, courseCode) {
+  const link = section.querySelector('[data-course-archive]');
+  if (!link) return;
+  link.hidden = false;
+  link.href = '#archive';
+  link.dataset.courseArchive = normalizeCode(courseCode);
+  link.textContent = 'OPEN FULL ARCHIVE ↗';
+  link.removeAttribute('aria-disabled');
 }
 
 function showView(view, scrollToTop = true) {
   document.getElementById('homeView').hidden = view !== 'courses';
   document.getElementById('detailView').hidden = view !== 'detail';
   document.getElementById('examView').hidden = view !== 'exam';
+  document.getElementById('archiveView').hidden = view !== 'archive';
   document.getElementById('coursesNav').classList.toggle('active', view === 'courses');
   document.getElementById('examNav').classList.toggle('active', view === 'exam');
+  document.getElementById('archiveNav').classList.toggle('active', view === 'archive');
   window.Campus?.setDetailOpen(view !== 'courses');
   if (scrollToTop) scrollToPositionImmediately(0);
 }
@@ -3818,6 +3967,14 @@ document.getElementById('examNav').addEventListener('click', event => {
   event.preventDefault();
   switchToView('exam');
 });
+document.getElementById('archiveNav').addEventListener('click', event => {
+  event.preventDefault();
+  switchToView('archive');
+  openStudyArchive();
+});
+document.getElementById('archiveBackButton').addEventListener('click', () => switchToView('courses'));
+archiveSearch.addEventListener('input', renderArchiveCatalog);
+archiveYearFilter.addEventListener('change', renderArchiveCatalog);
 document.getElementById('examBackButton').addEventListener('click', () => switchToView('courses'));
 window.addEventListener('scroll', () => {
   if (activeCourse || restoringScrollPosition || scrollSaveFrame) return;
@@ -3838,13 +3995,33 @@ document.getElementById('themeToggle').addEventListener('click', () => {
 });
 
 document.getElementById('courseDetail').addEventListener('click', event => {
+  const archiveLink = event.target.closest('[data-course-archive]');
+  if (archiveLink) {
+    event.preventDefault();
+    archiveSearch.value = '';
+    archiveYearFilter.value = 'all';
+    switchToView('archive');
+    openStudyArchive();
+    return;
+  }
   const link = event.target.closest('[data-telegram-link]');
   if (!link) return;
+  if (link.getAttribute('aria-disabled') === 'true') {
+    event.preventDefault();
+    return;
+  }
+  if (!link.dataset.telegramLink) return;
   const bridge = window.Campus;
   if (bridge?.openTelegram) {
     event.preventDefault();
     bridge.openTelegram(link.dataset.telegramLink);
   }
+});
+archiveList.addEventListener('click', event => {
+  const link = event.target.closest('[data-telegram-link]');
+  if (!link || !window.Campus?.openTelegram) return;
+  event.preventDefault();
+  window.Campus.openTelegram(link.dataset.telegramLink);
 });
 
 if (localStorage.getItem('campus-theme') === 'dark') {

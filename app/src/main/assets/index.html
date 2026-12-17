@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f0e7">
   <title>ECE Map</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.0">
+  <link rel="stylesheet" href="styles.css?v=1.2.0">
   <script src="telegram-config.js"></script>
 </head>
 <body>
@@ -87,14 +87,33 @@
       <section class="exam-access"><p class="eyebrow">ACCESS SUPPORT</p><h2 class="panel-title">Exam accommodations</h2><p>Candidates who need accommodations can request accessible formats such as Braille, large print, or audio, along with reader, scribe, screen-reader, magnification, or room support as appropriate. The framework recommends contacting the examination office at least two weeks ahead.</p></section>
       <footer class="site-footer"><span>ASTU · ECE</span><span>EXIT EXAM GUIDE</span></footer>
     </main>
+    <main id="archiveView" class="detail-view" hidden>
+      <button class="back-button" id="archiveBackButton">← <span>COURSE MAP</span></button>
+      <section class="detail-hero archive-hero">
+        <p class="eyebrow">ECE · STUDY MATERIALS</p>
+        <h1 class="detail-title">Course Archive</h1>
+        <p class="detail-sub">Browse the full collection by year, semester, and course. Choose Get File to receive a book in Telegram.</p>
+        <div class="detail-meta"><span class="meta-pill" id="archiveTotal">LOADING CATALOG…</span></div>
+      </section>
+      <section class="archive-browser" aria-live="polite">
+        <div class="archive-tools">
+          <label class="search-box"><span class="search-icon">⌕</span><input id="archiveSearch" type="search" placeholder="Book, course title, or code" autocomplete="off"></label>
+          <div class="filter-wrap"><span class="filter-label">YEAR</span><select id="archiveYearFilter" aria-label="Filter archive by year"><option value="all">All years</option><option value="1">Year I</option><option value="2">Year II</option><option value="3">Year III</option><option value="4">Year IV</option><option value="5">Year V</option></select></div>
+        </div>
+        <p class="archive-status" id="archiveStatus">Open the archive to load materials.</p>
+        <div class="archive-tree" id="archiveList"></div>
+      </section>
+      <footer class="site-footer"><span>ECE MAP</span><span>COURSES · BOOKS · MATERIALS</span></footer>
+    </main>
     <nav class="bottom-nav" aria-label="Main navigation">
       <a class="nav-link active" href="#courses" id="coursesNav"><span>01</span> COURSE MAP</a>
       <a class="nav-link" href="#exit-exam" id="examNav"><span>02</span> EXIT EXAM GUIDE</a>
+      <a class="nav-link" href="#archive" id="archiveNav"><span>03</span> STUDY ARCHIVE</a>
       <span class="nav-foot">ASTU / ECE</span>
     </nav>
   </div>
   <script src="curriculum-details.js?v=1.1.0"></script>
   <script src="curriculum-details-user.js?v=1.1.0"></script>
-  <script src="app.js?v=1.1.0"></script>
+  <script src="app.js?v=1.3.0"></script>
 </body>
 </html>
