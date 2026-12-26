@@ -22,7 +22,7 @@ const catalog = [
           { code: 'CSEg 1104', title: 'Fundamentals of Programming', credits: 3, ects: 5, prerequisite: 'CSEg 1101' },
           { code: 'LART 1002', title: 'Logic and Critical Thinking', credits: 3, ects: 5, prerequisite: 'None' },
           { code: 'Meng 1032', title: 'Engineering Drawing', credits: 3, ects: 5, prerequisite: 'None' },
-          { code: 'EnLa 1002', title: 'Basic Writing Skill', credits: 3, ects: 5, prerequisite: 'ENG 1011' },
+          { code: 'EnLa 1002', title: 'Basic Writing Skill', credits: 3, ects: 5, prerequisite: 'None' },
           { code: 'HPEd 1022', title: 'Physical Fitness and Conditioning II', credits: 'P/F', ects: null, prerequisite: 'HPEd 1011' }
         ]
       }
@@ -44,7 +44,7 @@ const catalog = [
       {
         name: 'Semester II',
         courses: [
-          { code: 'ECEg 2202', title: 'Electronic Circuit II', credits: 4, ects: 7, prerequisite: 'ECEg 2101' },
+          { code: 'ECEg 2202', title: 'Electronic Circuit II', credits: 4, ects: 7, prerequisite: 'None' },
           { code: 'ECEg 2204', title: 'Signals and System Analysis', credits: 3, ects: 5, prerequisite: 'Math 2101' },
           { code: 'EPCE 2202', title: 'Electromagnetic Field', credits: 3, ects: 5, prerequisite: 'Math 2101' },
           { code: 'ECEg 2208', title: 'Engineering Application Software', credits: 1, ects: 2, prerequisite: 'None' },
@@ -124,7 +124,7 @@ const catalog = [
             title: 'Choose one course',
             elective: true,
             options: [
-              { code: 'EPCE 3206', title: 'Introduction to Power Systems', prerequisite: 'EPCE 3205' },
+              { code: 'EPCE 3206', title: 'Introduction to Power Systems', prerequisite: 'None' },
               { code: 'EPCE 3207', title: 'Electrical Measurement and Instrumentation', prerequisite: 'ECEg 2202' }
             ]
           }
@@ -176,7 +176,7 @@ const catalog = [
             elective: true,
             options: [
               { code: 'ECEg 5315', title: 'Embedded and Real-Time Systems', prerequisite: 'ECEg 4202' },
-              { code: 'EPCE 4302', title: 'Programmable Logic Controllers and Robotics', prerequisite: 'EPCE 3204' }
+              { code: 'EPCE 4302', title: 'Programmable Logic Controllers and Robotics', prerequisite: 'None' }
             ]
           },
           {
@@ -213,7 +213,7 @@ const catalog = [
             elective: true,
             options: [
               { code: 'ECEg 5306', title: 'Telecommunication Networks and Switching', prerequisite: 'ECEg 4203' },
-              { code: 'ECEg 5308', title: 'Introduction to Computer Vision', prerequisite: 'ECEg 4302' }
+              { code: 'ECEg 5308', title: 'Introduction to Computer Vision', prerequisite: 'None' }
             ]
           },
           {
@@ -274,6 +274,23 @@ const coursesByCode = new Map(
   courseIndex.map(course => [normalizeCode(course.code), course])
 );
 
+const ASTU_GRADE_SCALE = [
+  { grade: 'A+', min: 90, points: 4.0 }, { grade: 'A', min: 85, points: 4.0 },
+  { grade: 'A-', min: 80, points: 3.75 }, { grade: 'B+', min: 75, points: 3.5 },
+  { grade: 'B', min: 70, points: 3.0 }, { grade: 'B-', min: 65, points: 2.75 },
+  { grade: 'C+', min: 60, points: 2.5 }, { grade: 'C', min: 50, points: 2.0 },
+  { grade: 'C-', min: 45, points: 1.75 }, { grade: 'D', min: 40, points: 1.0 },
+  { grade: 'F', min: 0, points: 0 }
+];
+const COURSE_GRADE_STORAGE_KEY = 'campus-course-grades-v1';
+const COURSE_PLAN_STORAGE_KEY = 'campus-course-plan-v1';
+let courseGrades = {};
+localStorage.removeItem(COURSE_GRADE_STORAGE_KEY);
+let coursePlan = {};
+try { coursePlan = JSON.parse(localStorage.getItem(COURSE_PLAN_STORAGE_KEY) || '{}') || {}; } catch { coursePlan = {}; }
+let gpaRows = [];
+let openPrerequisiteGroups = new Set(['1']);
+
 const courseList = document.getElementById('courseList');
 const yearFilter = document.getElementById('yearFilter');
 const searchInput = document.getElementById('searchInput');
@@ -288,6 +305,9 @@ const savedCourseMapScrollY = Number(localStorage.getItem('campus-scroll-courses
 const savedExitExamScrollY = Number(localStorage.getItem('campus-scroll-exam')) || 0;
 let allCoursesScrollY = Math.max(0, savedCourseMapScrollY);
 let exitExamScrollY = Math.max(0, savedExitExamScrollY);
+let applicationsScrollY = Math.max(0, Number(localStorage.getItem('campus-scroll-applications')) || 0);
+let gradeCalculatorScrollY = Math.max(0, Number(localStorage.getItem('campus-scroll-grade-calculator')) || 0);
+let prerequisiteMapScrollY = Math.max(0, Number(localStorage.getItem('campus-scroll-prerequisite-map')) || 0);
 let detailReturnView = 'courses';
 const collapsedSemesters = new Set();
 let restoringScrollPosition = false;
@@ -404,6 +424,46 @@ function renderSyllabusUnit([title], index) {
   return `<section class="syllabus-unit"><span class="syllabus-index">${String(index + 1).padStart(2, '0')}</span><h3 class="syllabus-unit-title">${escapeHtml(title)}</h3></section>`;
 }
 
+function normalizeSyllabusTopics(topics) {
+  const normalized = [];
+  for (const topic of topics) {
+    const item = topic && typeof topic === 'object'
+      ? { ...topic, subtopics: [...(topic.subtopics || [])] }
+      : { number: '', text: String(topic || '').trim(), subtopics: [] };
+    item.number = String(item.number || '').trim().replace(/\s*,\s*/g, '.').replace(/\.$/, '');
+    item.text = String(item.text || '').trim();
+    if (!item.number) {
+      const prefix = item.text.match(/^((?:\d+\s*[.,]\s*)+\d+)\.?\s+(.+)$/);
+      if (prefix) {
+        item.number = prefix[1].replace(/\s*,\s*/g, '.').replace(/\s*\.\s*/g, '.');
+        item.text = prefix[2];
+      }
+    }
+    // Some scanned entries run the next comma numbered topic into the previous one.
+    const next = item.text.match(/\s+(\d+)\s*,\s*(\d+)(?=\s|[A-Za-z])\s*(.+)$/);
+    const current = item.number.split('.');
+    if (next && current.length === 2 && current[0] === next[1] && Number(current[1]) + 1 === Number(next[2])) {
+      item.text = item.text.slice(0, next.index).trim();
+      normalized.push(item, { number: `${next[1]}.${next[2]}`, text: next[3].trim(), subtopics: [] });
+    } else normalized.push(item);
+  }
+  return normalized;
+}
+
+function nestSyllabusTopics(topics) {
+  const roots = [];
+  const numbered = new Map();
+  for (const item of normalizeSyllabusTopics(topics)) {
+    const number = String(item.number || '').trim().replace(/\.$/, '');
+    let parentNumber = number.split('.').slice(0, -1).join('.');
+    while (parentNumber && !numbered.has(parentNumber)) parentNumber = parentNumber.split('.').slice(0, -1).join('.');
+    const parent = numbered.get(parentNumber);
+    (parent ? parent.subtopics : roots).push(item);
+    if (number) numbered.set(number, item);
+  }
+  return roots;
+}
+
 function renderSyllabusTopic(topic) {
   let number = '';
   let text = '';
@@ -418,19 +478,18 @@ function renderSyllabusTopic(topic) {
       text = match[2].trim();
     }
   }
-  return `<li${number ? ' class="has-number"' : ''}>${number ? `<span class="syllabus-topic-number">${escapeHtml(number)}</span>` : ''}<span class="syllabus-topic-text">${escapeHtml(text)}</span></li>`;
+  const children = Array.isArray(topic?.subtopics) && topic.subtopics.length
+    ? `<ul class="syllabus-subtopics">${nestSyllabusTopics(topic.subtopics).map(renderSyllabusTopic).join('')}</ul>` : '';
+  return `<li${number ? ' class="has-number"' : ''}>${number ? `<span class="syllabus-topic-number">${escapeHtml(number)}</span>` : ''}<div class="syllabus-topic-content"><span class="syllabus-topic-text">${escapeHtml(text)}</span>${children}</div></li>`;
 }
 
-function renderCourseChapters(course, outline) {
+function renderCourseChapters(course, outline = {}) {
   const curriculum = window.ECE_CURRICULUM_DETAILS?.[normalizeCode(course.code)];
   if (curriculum?.chapters?.length) {
     return `<div class="syllabus-chapters">${curriculum.chapters.map(chapter => {
-      const chapterHours = chapter.studentLearningHours
-        ? `<span class="syllabus-chapter-hours">${escapeHtml(chapter.studentLearningHours)} SLT hr</span>`
-        : '';
       return `<details class="syllabus-chapter">
-        <summary><span class="syllabus-index">${String(chapter.number).padStart(2, '0')}</span><span class="syllabus-chapter-title">${escapeHtml(chapter.title || `Chapter ${chapter.number}`)}${chapterHours}</span></summary>
-        <ul class="syllabus-topic-list">${chapter.subtopics.map(renderSyllabusTopic).join('')}</ul>
+        <summary><span class="syllabus-index">${String(chapter.number).padStart(2, '0')}</span><span class="syllabus-chapter-title">${escapeHtml(chapter.title || `Chapter ${chapter.number}`)}</span></summary>
+        <ul class="syllabus-topic-list">${nestSyllabusTopics(chapter.subtopics || []).map(renderSyllabusTopic).join('')}</ul>
       </details>`;
     }).join('')}</div>`;
   }
@@ -447,15 +506,13 @@ function renderWorkload(course, outline) {
   const creditNumber = creditText.match(/^\s*(\d+(?:\.\d+)?)/)?.[1];
   const rawContact = creditText.replace(/^\s*\d+(?:\.\d+)?\s*/, '').replace(/^\s*\(|\)\s*$/g, '').trim();
   const contact = workload.contactHours || (/\b\d+(?:\.\d+)?\s*(?:hr|hours?)\b/i.test(rawContact) ? rawContact : '');
-  const totalHours = workload.studentLearningHours || outline?.workload?.match(/\b\d{2,3}\b/)?.[0];
-  if (!course.credits && !course.ects && !creditNumber && !contact && !totalHours) return '';
+  const note = workload.note && !/\bSLT\b|student learning (?:time|hours)/i.test(workload.note) ? workload.note : '';
+  if (!course.credits && !course.ects && !creditNumber && !contact && !note) return '';
   return `<section class="course-extra workload-details"><h3>Course workload</h3>
     <dl>${creditNumber ? `<div><dt>Credit hours</dt><dd>${escapeHtml(creditNumber)}</dd></div>` : course.credits && course.credits !== 'P/F' ? `<div><dt>Credit hours</dt><dd>${escapeHtml(course.credits)}</dd></div>` : ''}
       ${course.ects ? `<div><dt>ECTS</dt><dd>${escapeHtml(course.ects)}</dd></div>` : ''}
-      ${totalHours ? `<div><dt>Total student learning time</dt><dd>${escapeHtml(totalHours)} hours</dd></div>` : `<div><dt>Total student learning time</dt><dd>Not specified in the syllabus</dd></div>`}
       ${contact ? `<div><dt>Weekly contact allocation</dt><dd>${escapeHtml(contact)}</dd></div>` : ''}
-    </dl><p>Student learning time includes scheduled learning and independent study stated in the curriculum.</p>
-    ${workload.note ? `<p class="workload-source-note">${escapeHtml(workload.note)}</p>` : ''}
+    </dl>${note ? `<p class="workload-source-note">${escapeHtml(note)}</p>` : ''}
   </section>`;
 }
 
@@ -487,14 +544,12 @@ function semesterItems(semester, query) {
 
 function renderCourseCard(course, year, semester) {
   const elective = course.electiveGroup ? ` · ${course.electiveGroup.toUpperCase()}` : '';
-  const credits = course.credits === 'P/F' ? 'PASS / FAIL' : `${course.credits} CR`;
-  const ects = course.ects ? ` · ${course.ects} ECTS` : '';
   const code = course.freeElective ? 'FREE ELECTIVE' : course.code;
   const title = course.freeElective ? '' : `<span class="course-title">${escapeHtml(course.title)}</span>`;
   return `<button class="course-card" data-course="${escapeHtml(courseKey(course))}">
     <span class="card-top"><span class="course-code">${escapeHtml(code)}</span><span class="term-tag">YEAR ${roman(year)}${elective}</span></span>
     ${title}
-    <span class="card-bottom"><span>${escapeHtml(semester)} · ${credits}${ects}</span><span class="card-arrow">↗</span></span>
+    <span class="card-bottom"><span class="card-arrow">↗</span></span>
   </button>`;
 }
 
@@ -544,14 +599,21 @@ function roman(number) {
   return ['', 'I', 'II', 'III', 'IV', 'V'][number];
 }
 
-function openCourse(id) {
+function courseSlug(course) {
+  return String(course.title || course.code).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+function openCourse(id, updateAddress = true) {
   activeCourse = courseIndex.find(course => courseKey(course) === id);
   if (!activeCourse) return;
-  detailReturnView = document.getElementById('examView').hidden ? 'courses' : 'exam';
+  detailReturnView = !document.getElementById('applicationsView').hidden ? 'applications'
+    : document.getElementById('examView').hidden ? 'courses' : 'exam';
   saveViewScrollPosition(detailReturnView, window.scrollY);
   renderDetail();
   document.querySelector('#backButton span').textContent = detailReturnView === 'exam' ? 'EXIT EXAM GUIDE' : 'ALL COURSES';
   showView('detail');
+  if (updateAddress) history.pushState({ view: 'course', key: courseKey(activeCourse) }, '', `/${encodeURIComponent(courseSlug(activeCourse))}`);
 }
 
 const courseOutlines = {
@@ -3587,7 +3649,7 @@ const courseOutlines = {
 function renderExitExamGuide() {
   const guide = document.getElementById('examGuide');
   guide.innerHTML = exitExamAreas.map((area, index) => `<details class="exam-theme" ${index === 0 ? 'open' : ''}>
-    <summary class="exam-theme-summary"><span class="exam-theme-index">${String(index + 1).padStart(2, '0')}</span><span class="exam-theme-name">${escapeHtml(area.name)}<small>${area.courses.length} core courses · ${area.credits} credits</small></span><span class="exam-theme-weight">${escapeHtml(area.weight)}<small>of questions</small></span><span class="exam-theme-count">${area.questions}<small>items</small></span></summary>
+    <summary class="exam-theme-summary"><span class="exam-theme-index">${String(index + 1).padStart(2, '0')}</span><span class="exam-theme-name">${escapeHtml(area.name)}<small>${area.courses.length} core courses · ${area.credits} credits</small></span><span class="exam-theme-weight">${escapeHtml(area.weight)}<small>of questions</small></span></summary>
     <div class="exam-theme-content">${area.courses.map(course => `<article class="exam-course-row">
       <button class="exam-course-open" type="button" data-exam-code="${escapeHtml(course.code)}"><span class="exam-course-code">${escapeHtml(course.code)} · ${course.credits} CR</span><strong>${escapeHtml(course.title)}</strong><span class="exam-open-label">VIEW COURSE ↗</span></button>
       <div class="exam-competencies"><h3>Competencies to review</h3><ul>${course.competencies.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>
@@ -3596,12 +3658,292 @@ function renderExitExamGuide() {
   </details>`).join('');
 }
 
+function getCourseGrade(code) {
+  return courseGrades[normalizeCode(code)] || '';
+}
+
+function setCourseGrade(code, grade) {
+  const key = normalizeCode(code);
+  if (grade) courseGrades[key] = grade;
+  else delete courseGrades[key];
+}
+
+function courseUsesPassFail(course) {
+  return course.credits === 'P/F' || /^HPEd\b/i.test(course.code)
+    || ['eceg3200', 'eceg4200', 'eceg5207'].includes(normalizeCode(course.code));
+}
+
+function gradePoints(grade) {
+  return ASTU_GRADE_SCALE.find(item => item.grade === grade)?.points ?? null;
+}
+
+function prerequisiteCodes(course) {
+  return [...new Set((String(course.prerequisite || '').match(/[A-Za-z][A-Za-z-]*\s*\d{3,4}/g) || [])
+    .map(resolvePrerequisiteCode).filter(Boolean))];
+}
+
+function resolvePrerequisiteCode(code) {
+  const key = normalizeCode(code);
+  if (coursesByCode.has(key)) return key;
+  // The ECE curriculum shortens EPCE 3206 to ECE 3206 in the prerequisite text.
+  if (key === 'ece3206' && coursesByCode.has('epce3206')) return 'epce3206';
+  return null;
+}
+
+function unresolvedPrerequisites(course) {
+  return (String(course.prerequisite || '').match(/[A-Za-z][A-Za-z-]*\s*\d{3,4}/g) || [])
+    .filter(code => !resolvePrerequisiteCode(code));
+}
+
+function isAllMajorCompletionRequirement(course) {
+  return /completion of all major courses/i.test(course.prerequisite || '');
+}
+
+function majorPrerequisitesFor(course) {
+  if (!isAllMajorCompletionRequirement(course)) return [];
+  return courseIndex.filter(item => item.year < course.year && !item.electiveGroup
+    && /^(ECEg|EPCE)\b/i.test(item.code));
+}
+
+function getBlockingFailure(course, visited = new Set()) {
+  const key = normalizeCode(course.code);
+  if (visited.has(key)) return null;
+  visited.add(key);
+  const prerequisites = [...prerequisiteCodes(course).map(code => coursesByCode.get(code)), ...majorPrerequisitesFor(course)];
+  for (const prerequisite of prerequisites) {
+    if (getCourseGrade(prerequisite.code) === 'F') return prerequisite;
+    const upstreamFailure = getBlockingFailure(prerequisite, visited);
+    if (upstreamFailure) return upstreamFailure;
+  }
+  return null;
+}
+
+function prerequisiteState(course) {
+  const failure = getBlockingFailure(course);
+  if (failure) return { label: `BLOCKED BY ${failure.code}`, className: 'blocked' };
+  const unknown = unresolvedPrerequisites(course);
+  if (unknown.length) return { label: 'PREREQUISITE TO REVIEW', className: 'review' };
+  const prerequisites = [...prerequisiteCodes(course).map(code => coursesByCode.get(code)), ...majorPrerequisitesFor(course)];
+  if (!prerequisites.length) return { label: 'NO PREREQUISITE', className: 'clear' };
+  if (prerequisites.every(item => ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D', 'P'].includes(getCourseGrade(item.code)))) {
+    return { label: 'PREREQUISITES CLEARED', className: 'clear' };
+  }
+  return { label: 'NEEDS PREREQUISITE GRADES', className: 'pending' };
+}
+
+function prerequisitesForCourse(course) {
+  return [...new Map([
+    ...prerequisiteCodes(course).map(code => coursesByCode.get(code)),
+    ...majorPrerequisitesFor(course)
+  ].filter(Boolean).map(item => [normalizeCode(item.code), item])).values()];
+}
+
+function buildPrerequisiteTree() {
+  const parentByCourse = new Map();
+  const childrenByCourse = new Map(courseIndex.map(course => [normalizeCode(course.code), []]));
+  for (const course of courseIndex) {
+    const key = normalizeCode(course.code);
+    const parents = prerequisitesForCourse(course)
+      .filter(parent => normalizeCode(parent.code) !== key)
+      .sort((a, b) => courseIndex.indexOf(a) - courseIndex.indexOf(b));
+    if (!parents.length) continue;
+    const parentKey = normalizeCode(parents[0].code);
+    parentByCourse.set(key, parentKey);
+    childrenByCourse.get(parentKey)?.push(course);
+  }
+  for (const children of childrenByCourse.values()) {
+    children.sort((a, b) => a.year - b.year || courseIndex.indexOf(a) - courseIndex.indexOf(b));
+  }
+  const roots = courseIndex.filter(course => !parentByCourse.has(normalizeCode(course.code)));
+  const covered = new Set();
+  const markTree = (course, path = new Set()) => {
+    const key = normalizeCode(course.code);
+    if (path.has(key) || covered.has(key)) return;
+    covered.add(key);
+    const nextPath = new Set(path).add(key);
+    for (const child of childrenByCourse.get(key) || []) markTree(child, nextPath);
+  };
+  roots.forEach(root => markTree(root));
+  for (const course of courseIndex) {
+    if (!covered.has(normalizeCode(course.code))) roots.push(course);
+  }
+  return { roots, childrenByCourse };
+}
+
+function renderPrerequisiteTreeNode(course, childrenByCourse, path = new Set()) {
+  const key = normalizeCode(course.code);
+  if (path.has(key)) return '';
+  const nextPath = new Set(path).add(key);
+  const status = prerequisiteState(course);
+  const selected = getCourseGrade(course.code);
+  const gradeOptions = courseUsesPassFail(course) ? ['P', 'F'] : ASTU_GRADE_SCALE.map(item => item.grade);
+  const children = (childrenByCourse.get(key) || [])
+    .map(child => renderPrerequisiteTreeNode(child, childrenByCourse, nextPath)).join('');
+  return `<div class="prerequisite-tree-node"><article class="prerequisite-course"><div class="prerequisite-course-main"><span class="prerequisite-course-code">${escapeHtml(course.code)} · YEAR ${course.year} · ${escapeHtml(course.semester.toUpperCase())}</span><strong>${escapeHtml(course.title)}</strong><small>Requires: ${escapeHtml(course.prerequisite || 'None')}</small><em class="prerequisite-state ${status.className}">${escapeHtml(status.label)}</em></div><label class="prerequisite-grade"><span>IN PLAN</span><input type="checkbox" class="course-plan-toggle" data-course-plan="${escapeHtml(course.code)}" aria-label="Include ${escapeHtml(course.code)} and its prerequisite chain" ${coursePlan[ key ] !== false ? 'checked' : ''}></label><label class="prerequisite-grade"><span>YOUR GRADE</span><select data-prerequisite-grade="${escapeHtml(course.code)}" aria-label="Your grade for ${escapeHtml(course.code)}"><option value="">—</option>${gradeOptions.map(grade => `<option value="${grade}" ${selected === grade ? 'selected' : ''}>${grade}</option>`).join('')}</select></label></article>${children ? `<div class="prerequisite-tree-children">${children}</div>` : ''}</div>`;
+}
+
+function updateCoursePlan(code, enabled) {
+  const root = coursesByCode.get(normalizeCode(code));
+  if (!root) return;
+  const ancestors = course => prerequisitesForCourse(course);
+  const dependents = new Map(courseIndex.map(course => [normalizeCode(course.code), []]));
+  for (const course of courseIndex) {
+    for (const prerequisite of ancestors(course)) {
+      dependents.get(normalizeCode(prerequisite.code))?.push(course);
+    }
+  }
+  const changed = new Set();
+  const addAncestors = course => {
+    const key = normalizeCode(course.code);
+    if (changed.has(key)) return;
+    changed.add(key);
+    for (const prerequisite of ancestors(course)) addAncestors(prerequisite);
+  };
+  addAncestors(root);
+  if (!enabled) {
+    const queue = [root];
+    const visitedDependents = new Set();
+    while (queue.length) {
+      const course = queue.shift();
+      const key = normalizeCode(course.code);
+      if (visitedDependents.has(key)) continue;
+      visitedDependents.add(key);
+      changed.add(key);
+      queue.push(...(dependents.get(key) || []));
+    }
+  }
+  for (const key of changed) coursePlan[key] = Boolean(enabled);
+  localStorage.setItem(COURSE_PLAN_STORAGE_KEY, JSON.stringify(coursePlan));
+  renderPrerequisiteMap();
+}
+
+function renderGpaSemesterOptions() {
+  const select = document.getElementById('gpaSemesterSelect');
+  const terms = [...new Map(courseIndex.map(course => [`${course.year}|${course.semester}`, course])).keys()];
+  select.innerHTML = '<option value="all">All recorded courses</option>'
+    + terms.map(term => {
+      const [year, semester] = term.split('|');
+      return `<option value="${escapeHtml(term)}">Year ${escapeHtml(year)} · ${escapeHtml(semester)}</option>`;
+    }).join('');
+}
+
+function renderGpaCoursePicker() {
+  const select = document.getElementById('gpaCoursePicker');
+  const previous = select.value;
+  const available = courseIndex.filter(course => !courseUsesPassFail(course)
+    && !gpaRows.includes(normalizeCode(course.code)) && !getCourseGrade(course.code));
+  select.innerHTML = '<option value="">Choose a graded course</option>'
+    + available.map(course => `<option value="${escapeHtml(course.code)}">${escapeHtml(course.code)} · ${escapeHtml(course.title)}</option>`).join('');
+  if (available.some(course => course.code === previous)) select.value = previous;
+}
+
+function renderGpaCourseRows() {
+  const container = document.getElementById('gpaCourseRows');
+  const selectedTerm = document.getElementById('gpaSemesterSelect').value;
+  const recordedCourses = [...new Set([...gpaRows, ...Object.keys(courseGrades)])]
+    .map(code => coursesByCode.get(code)).filter(Boolean);
+  const courses = selectedTerm === 'all'
+    ? recordedCourses
+    : courseIndex.filter(course => `${course.year}|${course.semester}` === selectedTerm);
+  document.getElementById('gpaCourseAddControls').hidden = selectedTerm !== 'all';
+  container.innerHTML = courses.map(course => {
+    const grade = getCourseGrade(course.code);
+    return `<div class="gpa-course-row"><span><strong class="gpa-course-title">${escapeHtml(course.title)}</strong><small>${escapeHtml(course.code)} · ${courseUsesPassFail(course) ? 'P/F · excluded from GPA' : `${escapeHtml(course.credits)} credits`}</small></span><select data-gpa-grade="${escapeHtml(course.code)}" aria-label="Grade for ${escapeHtml(course.code)}"><option value="">GRADE</option>${(courseUsesPassFail(course) ? ['P', 'F'] : ASTU_GRADE_SCALE.map(item => item.grade)).map(item => `<option value="${item}" ${grade === item ? 'selected' : ''}>${item}</option>`).join('')}</select></div>`;
+  }).join('');
+  const graded = courses.filter(course => getCourseGrade(course.code) && !courseUsesPassFail(course) && Number(course.credits) > 0);
+  const credits = graded.reduce((sum, course) => sum + Number(course.credits), 0);
+  const points = graded.reduce((sum, course) => sum + Number(course.credits) * gradePoints(getCourseGrade(course.code)), 0);
+  document.getElementById('semesterGpa').textContent = credits ? (points / credits).toFixed(2) : '—';
+  document.getElementById('gpaCourseCount').textContent = credits
+    ? `${graded.length} graded courses · ${credits} credit hours`
+    : 'No graded courses in this selection';
+  document.getElementById('gpaResultScope').textContent = selectedTerm === 'all'
+    ? 'All recorded terms · cumulative GPA'
+    : 'Selected term · semester GPA';
+  renderGpaCoursePicker();
+}
+
+function renderPrerequisiteMap() {
+  const container = document.getElementById('prerequisiteMap');
+  if (!container) return;
+  for (const details of container.querySelectorAll('details[open]')) openPrerequisiteGroups.add(details.dataset.prerequisiteGroup);
+  const { roots, childrenByCourse } = buildPrerequisiteTree();
+  const groups = new Map();
+  for (const root of roots) {
+    if (!groups.has(root.year)) groups.set(root.year, []);
+    groups.get(root.year).push(root);
+  }
+  container.innerHTML = [...groups.entries()].map(([year, rootCourses]) => {
+    const key = String(year);
+    const trees = rootCourses.map(course => renderPrerequisiteTreeNode(course, childrenByCourse)).join('');
+    const open = openPrerequisiteGroups.has(key) ? ' open' : '';
+    return `<details class="prerequisite-term" data-prerequisite-group="${escapeHtml(key)}"${open}><summary><span>YEAR ${escapeHtml(year)} · PREREQUISITE TREES</span><small>${rootCourses.length} STARTING COURSES</small></summary><div class="prerequisite-course-list prerequisite-tree-list">${trees}</div></details>`;
+  }).join('');
+  const blockedCount = courseIndex.filter(course => prerequisiteState(course).className === 'blocked').length;
+  const plannedCount = courseIndex.filter(course => coursePlan[normalizeCode(course.code)] !== false).length;
+  document.getElementById('prerequisiteStatusCount').textContent = blockedCount
+    ? `${plannedCount} IN PLAN · ${blockedCount} BLOCKED` : `${plannedCount} COURSES IN PLAN`;
+}
+
+function initializeApplications() {
+  gpaRows = [];
+  renderGpaSemesterOptions();
+  renderPrerequisiteMap();
+  renderGpaCourseRows();
+}
+
+let visitorRegistration;
+
+function registerUniqueVisitor() {
+  const { apiBaseUrl } = getDownloadConfig();
+  if (!apiBaseUrl || !location.hostname.endsWith('.vercel.app')) return Promise.resolve();
+  if (!visitorRegistration) {
+    visitorRegistration = (async () => {
+      let visitorId;
+      try {
+        visitorId = localStorage.getItem('campus-unique-visitor-v1');
+        if (!visitorId) {
+          visitorId = crypto.randomUUID();
+          localStorage.setItem('campus-unique-visitor-v1', visitorId);
+        }
+      } catch { return; }
+      await fetch(`${apiBaseUrl}/api/visit`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visitorId }), keepalive: true
+      });
+    })().catch(() => {});
+  }
+  return visitorRegistration;
+}
+
+async function loadApplicationStats() {
+  const visitors = document.getElementById('siteVisitorCount');
+  const deliveries = document.getElementById('fileDeliveryCount');
+  if (!visitors || !deliveries) return;
+  const { apiBaseUrl } = getDownloadConfig();
+  if (!apiBaseUrl) return;
+  await registerUniqueVisitor();
+  try {
+    const response = await fetch(`${apiBaseUrl}/api/stats`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Statistics unavailable');
+    const stats = await response.json();
+    visitors.textContent = Number(stats.uniqueVisitors || 0).toLocaleString();
+    deliveries.textContent = Number(stats.filesSent || 0).toLocaleString();
+  } catch {
+    visitors.textContent = '—';
+    deliveries.textContent = '—';
+  }
+}
+
+function clearGradeSession() {
+  courseGrades = {};
+  gpaRows = [];
+  renderPrerequisiteMap();
+  renderGpaCourseRows();
+}
+
 function renderDetail() {
   const course = activeCourse;
-  const curriculumLabel = [
-    curriculumCategory(course),
-    dualMinorCodes.has(normalizeCode(course.code)) ? 'Also part of the dual-minor curriculum' : null
-  ].filter(Boolean).join(' · ');
   const meta = [
     `YEAR ${course.year}`,
     course.semester.toUpperCase(),
@@ -3612,30 +3954,36 @@ function renderDetail() {
   const prerequisite = prerequisiteWithTitles(course.prerequisite || 'Not specified');
 
   const outline = courseOutlines[normalizeCode(course.code)];
-  const detailContent = outline
-    ? `<p class="course-description">${escapeHtml(outline.description || 'The PDF does not provide a course synopsis.')}</p>${renderCourseChapters(course, outline)}`
+  const synopsis = String(outline?.description || 'The PDF does not provide a course synopsis.')
+    .split(/\b\d+\s+Distribution of Student Learning Time\b/i)[0].trim();
+  const suppliedResources = window.ECE_COURSE_RESOURCES?.[normalizeCode(course.code)];
+  const books = suppliedResources?.books || outline?.books || [];
+  const software = suppliedResources?.software || [];
+  const practicalResources = suppliedResources?.other || outline?.resources || [];
+  const hasChapters = Boolean(window.ECE_CURRICULUM_DETAILS?.[normalizeCode(course.code)]?.chapters?.length);
+  const detailContent = outline || hasChapters
+    ? `<p class="course-description">${escapeHtml(synopsis)}</p>${renderCourseChapters(course, outline)}`
     : `<p class="course-description">A detailed topic breakdown will be added when its course outline is provided.</p>`;
-  const supportingContent = outline ? `<article class="detail-panel course-support">
-      ${outline.outcomes ? `<section class="course-extra"><h3>${escapeHtml(outline.outcomeHeading || 'Course learning outcomes')}</h3><ul>${outline.outcomes.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>` : ''}
-      ${outline.resources ? `<section class="course-extra"><h3>Tools and practical resources</h3><ul>${outline.resources.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>` : ''}
+  const supportingContent = outline || suppliedResources ? `<article class="detail-panel course-support">
+      ${outline?.outcomes ? `<section class="course-extra"><h3>${escapeHtml(outline.outcomeHeading || 'Course learning outcomes')}</h3><ul>${outline.outcomes.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>` : ''}
+      ${software.length ? `<section class="course-extra"><h3>Software</h3><ul>${software.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>` : ''}
+      ${practicalResources.length ? `<section class="course-extra"><h3>Tools and practical resources</h3><ul>${practicalResources.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>` : ''}
       ${renderWorkload(course, outline)}
-      ${outline.books ? `<details class="course-books"><summary>Recommended books <span>${outline.books.length}</span></summary><ol>${outline.books.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ol></details>` : ''}
+      ${books.length ? `<details class="course-books"><summary>Books and references <span>${books.length}</span></summary><ol>${books.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ol></details>` : ''}
     </article>` : '';
 
   document.getElementById('courseDetail').innerHTML = `<section class="detail-hero">
-    <p class="eyebrow">${escapeHtml(course.code)} &nbsp; / &nbsp; ${escapeHtml(course.semester.toUpperCase())}</p>
+    <p class="eyebrow">${escapeHtml(course.code)}</p>
     <h1 class="detail-title">${escapeHtml(course.title)}</h1>
-    <p class="detail-sub">${escapeHtml(curriculumLabel)}</p>
     <p class="detail-prerequisite"><strong>PREREQUISITE</strong> ${escapeHtml(prerequisite)}</p>
     <div class="detail-meta">${meta.map(item => `<span class="meta-pill">${escapeHtml(item)}</span>`).join('')}</div>
   </section>
   <section class="detail-columns">
     <div>${supportingContent}${outline ? '' : `<div class="detail-aside"><b>COURSE DETAILS</b>Course breakdown will be added when its outline is provided.</div>`}</div>
     <div><article class="detail-panel"><p class="eyebrow">COURSE OUTLINE</p><h2 class="panel-title">Chapters</h2>${detailContent}
-      <section class="course-downloads" aria-live="polite" data-downloads-for="${escapeHtml(course.code)}">
-        <div class="download-heading"><div><p class="eyebrow">STUDY FILES</p><h3>Files for this course</h3></div><div class="download-tools"><a class="download-button course-bundle-button" href="#" target="_blank" rel="noopener noreferrer" data-course-bundle="${escapeHtml(normalizeCode(course.code))}" aria-disabled="true" hidden>GET COURSE FILES ↗</a><a class="archive-link" href="#" data-course-archive="${escapeHtml(normalizeCode(course.code))}" aria-disabled="true">LOADING ARCHIVE…</a><span class="download-count">…</span></div></div>
-        <p class="download-status">Checking the Telegram catalog…</p>
-        <div class="download-list"></div>
+      <section class="course-downloads" data-downloads-for="${escapeHtml(course.code)}">
+        <a class="download-button course-bundle-button" href="#" target="_blank" rel="noopener noreferrer" data-course-bundle="${escapeHtml(normalizeCode(course.code))}" aria-disabled="true">GET BOOKS ↗</a>
+        <a class="download-button course-bundle-button ppt-bundle-button" href="#" target="_blank" rel="noopener noreferrer" data-ppt-bundle="${escapeHtml(normalizeCode(course.code))}" hidden>GET PPT ↗</a>
       </section>
     </article></div>
   </section>`;
@@ -3673,61 +4021,64 @@ async function loadCourseFiles(courseCode) {
     .find(element => element.dataset.downloadsFor === courseCode);
   const section = getSection();
   if (!section) return;
-  const status = section.querySelector('.download-status');
-  const list = section.querySelector('.download-list');
-  const count = section.querySelector('.download-count');
   const { apiBaseUrl, botUsername: configuredBotUsername } = getDownloadConfig();
-  let resolvedBotUsername = configuredBotUsername;
-  if (!apiBaseUrl) {
-    updateCourseArchiveLink(section, courseCode, configuredBotUsername);
-    status.textContent = 'Telegram downloads will appear here after setup.';
-    count.textContent = '0 FILES';
-    return;
-  }
-
-  try {
-    const url = new URL(`${apiBaseUrl}/api/files`);
-    url.searchParams.set('code', normalizeCode(courseCode));
-    const [response, detectedUsername] = await Promise.all([
-      fetch(url.toString()),
-      configuredBotUsername ? Promise.resolve(configuredBotUsername) : getBotUsername(apiBaseUrl)
-    ]);
-    const botUsername = configuredBotUsername || detectedUsername;
-    resolvedBotUsername = botUsername;
-    updateCourseArchiveLink(section, courseCode, botUsername);
-    if (!response.ok) throw new Error('Catalog unavailable');
-    const files = await response.json();
-    if (!Array.isArray(files) || !getSection()) return;
-    count.textContent = `${files.length} FILE${files.length === 1 ? '' : 'S'}`;
-    if (!files.length) {
-      updateCourseBundleLink(section, courseCode, botUsername, false);
-      status.textContent = 'No files have been posted for this course yet.';
-      return;
+  const botUsername = configuredBotUsername || (apiBaseUrl ? await getBotUsername(apiBaseUrl) : '');
+  const currentSection = getSection();
+  if (currentSection) {
+    if (apiBaseUrl) {
+      try {
+        const [booksResponse, pptResponse] = await Promise.all([
+          fetch(`${apiBaseUrl}/api/files?kind=book&code=${encodeURIComponent(normalizeCode(courseCode))}`),
+          fetch(`${apiBaseUrl}/api/files?kind=ppt&code=${encodeURIComponent(normalizeCode(courseCode))}`)
+        ]);
+        const [books, ppts] = await Promise.all([
+          booksResponse.ok ? booksResponse.json() : [], pptResponse.ok ? pptResponse.json() : []
+        ]);
+        updateCourseBundleLink(getSection(), courseCode, botUsername, Array.isArray(books) && books.length > 0);
+        updatePptBundleLink(getSection(), courseCode, botUsername, Array.isArray(ppts) && ppts.length > 0);
+      } catch {
+        updateCourseBundleLink(getSection(), courseCode, botUsername, false);
+        updatePptBundleLink(getSection(), courseCode, botUsername, false);
+      }
+    } else {
+      updateCourseBundleLink(currentSection, courseCode, botUsername, false);
+      updatePptBundleLink(currentSection, courseCode, botUsername, false);
     }
-    updateCourseBundleLink(section, courseCode, botUsername, true);
-    status.textContent = '';
-    list.innerHTML = files.map((file, index) => {
-      return `<article class="download-row"><span class="download-index">${String(index + 1).padStart(2, '0')}</span><div class="download-info"><strong>${escapeHtml(file.title)}</strong><small>${escapeHtml(file.type)} · ${escapeHtml(file.courseCode)}</small></div></article>`;
-    }).join('');
-  } catch {
-    updateCourseArchiveLink(section, courseCode, resolvedBotUsername);
-    status.textContent = 'The Telegram file catalog is temporarily unavailable.';
-    count.textContent = '—';
   }
 }
 
 function updateCourseBundleLink(section, courseCode, botUsername, hasFiles) {
-  const link = section.querySelector('[data-course-bundle]');
+  const link = section?.querySelector('[data-course-bundle]');
   if (!link) return;
   const username = String(botUsername || '').replace(/^@/, '');
   const url = username ? `https://t.me/${encodeURIComponent(username)}?start=coursefiles_${encodeURIComponent(normalizeCode(courseCode))}` : '';
   link.hidden = !hasFiles || !url;
-  if (!url) return;
+  if (!url) {
+    link.textContent = 'GET BOOKS ↗';
+    link.setAttribute('aria-disabled', 'true');
+    link.removeAttribute('href');
+    link.removeAttribute('data-telegram-link');
+    return;
+  }
   link.href = url;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.dataset.telegramLink = url;
+  link.textContent = 'GET BOOKS ↗';
   link.removeAttribute('aria-disabled');
+}
+
+function updatePptBundleLink(section, courseCode, botUsername, hasFiles) {
+  const link = section?.querySelector('[data-ppt-bundle]');
+  if (!link) return;
+  const username = String(botUsername || '').replace(/^@/, '');
+  const url = username && hasFiles ? `https://t.me/${encodeURIComponent(username)}?start=courseppt_${encodeURIComponent(normalizeCode(courseCode))}` : '';
+  link.hidden = !url;
+  if (!url) { link.removeAttribute('href'); link.removeAttribute('data-telegram-link'); return; }
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.dataset.telegramLink = url;
 }
 
 async function openStudyArchive() {
@@ -3834,24 +4185,19 @@ function semesterOrder(semester) {
   return 1;
 }
 
-function updateCourseArchiveLink(section, courseCode) {
-  const link = section.querySelector('[data-course-archive]');
-  if (!link) return;
-  link.hidden = false;
-  link.href = '#archive';
-  link.dataset.courseArchive = normalizeCode(courseCode);
-  link.textContent = 'OPEN FULL ARCHIVE ↗';
-  link.removeAttribute('aria-disabled');
-}
-
 function showView(view, scrollToTop = true) {
   document.getElementById('homeView').hidden = view !== 'courses';
   document.getElementById('detailView').hidden = view !== 'detail';
   document.getElementById('examView').hidden = view !== 'exam';
   document.getElementById('archiveView').hidden = view !== 'archive';
+  document.getElementById('applicationsView').hidden = view !== 'applications';
+  document.getElementById('aboutView').hidden = view !== 'about';
+  document.getElementById('gradeCalculatorView').hidden = view !== 'grade-calculator';
+  document.getElementById('prerequisiteMapView').hidden = view !== 'prerequisite-map';
   document.getElementById('coursesNav').classList.toggle('active', view === 'courses');
   document.getElementById('examNav').classList.toggle('active', view === 'exam');
-  document.getElementById('archiveNav').classList.toggle('active', view === 'archive');
+  document.getElementById('aboutNav').classList.toggle('active', view === 'about');
+  if (view === 'applications') loadApplicationStats();
   window.Campus?.setDetailOpen(view !== 'courses');
   if (scrollToTop) scrollToPositionImmediately(0);
 }
@@ -3879,14 +4225,37 @@ function saveViewScrollPosition(view, position = window.scrollY) {
   } else if (view === 'courses') {
     allCoursesScrollY = scrollY;
     localStorage.setItem('campus-scroll-courses', String(scrollY));
+  } else if (view === 'applications') {
+    applicationsScrollY = scrollY;
+    localStorage.setItem('campus-scroll-applications', String(scrollY));
+  } else if (view === 'grade-calculator') {
+    gradeCalculatorScrollY = scrollY;
+    localStorage.setItem('campus-scroll-grade-calculator', String(scrollY));
+  } else if (view === 'prerequisite-map') {
+    prerequisiteMapScrollY = scrollY;
+    localStorage.setItem('campus-scroll-prerequisite-map', String(scrollY));
   }
 }
 
 function currentListView() {
+  if (!document.getElementById('gradeCalculatorView').hidden) return 'grade-calculator';
+  if (!document.getElementById('prerequisiteMapView').hidden) return 'prerequisite-map';
+  if (!document.getElementById('applicationsView').hidden) return 'applications';
+  if (!document.getElementById('aboutView').hidden) return 'about';
   return document.getElementById('examView').hidden ? 'courses' : 'exam';
 }
 
-function switchToView(view) {
+function routeForView(view) {
+  if (view === 'about') return '/about';
+  if (view === 'exam') return '/exit-exam';
+  if (view === 'applications') return '/applications';
+  if (view === 'grade-calculator') return '/applications/gpa-calculator';
+  if (view === 'prerequisite-map') return '/applications/prerequisite-map';
+  if (view === 'archive') return '/archive';
+  return '/';
+}
+
+function switchToView(view, updateAddress = true) {
   if (!activeCourse && !document.getElementById('detailView').hidden) {
     saveViewScrollPosition(detailReturnView);
   } else if (!activeCourse) {
@@ -3894,7 +4263,62 @@ function switchToView(view) {
   }
   activeCourse = null;
   showView(view, false);
-  restoreScrollPosition(view === 'exam' ? exitExamScrollY : allCoursesScrollY);
+  if (updateAddress) history.pushState({ view }, '', routeForView(view));
+  const scrollPosition = view === 'exam' ? exitExamScrollY
+    : view === 'applications' ? applicationsScrollY
+      : view === 'grade-calculator' ? gradeCalculatorScrollY
+        : view === 'prerequisite-map' ? prerequisiteMapScrollY : allCoursesScrollY;
+  scrollToPositionImmediately(scrollPosition);
+}
+
+function renderRouteFromAddress() {
+  const route = decodeURIComponent(window.location.pathname).replace(/^\/+|\/+$/g, '');
+  if (!route) {
+    activeCourse = null;
+    showView('courses', false);
+    scrollToPositionImmediately(allCoursesScrollY);
+    return;
+  }
+  if (route.toLowerCase() === 'exit-exam') {
+    activeCourse = null;
+    showView('exam', false);
+    scrollToPositionImmediately(exitExamScrollY);
+    return;
+  }
+  if (route.toLowerCase() === 'applications') {
+    activeCourse = null;
+    showView('applications', false);
+    scrollToPositionImmediately(applicationsScrollY);
+    return;
+  }
+  if (route.toLowerCase() === 'about') {
+    activeCourse = null;
+    showView('about', false);
+    scrollToPositionImmediately(0);
+    return;
+  }
+  if (['applications/gpa-calculator', 'applications/grade-calculator'].includes(route.toLowerCase())) {
+    activeCourse = null;
+    showView('grade-calculator', false);
+    scrollToPositionImmediately(gradeCalculatorScrollY);
+    return;
+  }
+  if (route.toLowerCase() === 'applications/prerequisite-map') {
+    activeCourse = null;
+    showView('prerequisite-map', false);
+    scrollToPositionImmediately(prerequisiteMapScrollY);
+    return;
+  }
+  const slug = route.toLocaleLowerCase();
+  const course = courseIndex.find(item => courseSlug(item).toLocaleLowerCase() === slug)
+    || courseIndex.find(item => normalizeCode(item.code) === normalizeCode(route));
+  if (course) {
+    detailReturnView = 'courses';
+    openCourse(courseKey(course), false);
+    return;
+  }
+  activeCourse = null;
+  showView('courses');
 }
 
 function restoreScrollPosition(position) {
@@ -3914,6 +4338,12 @@ function restoreScrollPosition(position) {
 window.backToCourses = () => {
   if (activeCourse) {
     document.getElementById('backButton').click();
+  } else if (!document.getElementById('gradeCalculatorView').hidden) {
+    document.getElementById('gradeCalculatorBackButton').click();
+  } else if (!document.getElementById('prerequisiteMapView').hidden) {
+    document.getElementById('prerequisiteMapBackButton').click();
+  } else if (!document.getElementById('applicationsView').hidden) {
+    document.getElementById('applicationsBackButton').click();
   } else if (!document.getElementById('examView').hidden) {
     document.getElementById('examBackButton').click();
   }
@@ -3955,9 +4385,7 @@ document.getElementById('examGuide').addEventListener('click', event => {
 yearFilter.addEventListener('change', renderCatalog);
 searchInput.addEventListener('input', renderCatalog);
 document.getElementById('backButton').addEventListener('click', () => {
-  activeCourse = null;
-  showView(detailReturnView, false);
-  restoreScrollPosition(detailReturnView === 'exam' ? exitExamScrollY : allCoursesScrollY);
+  switchToView(detailReturnView);
 });
 document.getElementById('coursesNav').addEventListener('click', event => {
   event.preventDefault();
@@ -3967,15 +4395,64 @@ document.getElementById('examNav').addEventListener('click', event => {
   event.preventDefault();
   switchToView('exam');
 });
-document.getElementById('archiveNav').addEventListener('click', event => {
+document.getElementById('aboutNav').addEventListener('click', event => {
   event.preventDefault();
-  switchToView('archive');
-  openStudyArchive();
+  switchToView('about');
 });
-document.getElementById('archiveBackButton').addEventListener('click', () => switchToView('courses'));
-archiveSearch.addEventListener('input', renderArchiveCatalog);
-archiveYearFilter.addEventListener('change', renderArchiveCatalog);
+document.getElementById('aboutBackButton').addEventListener('click', () => switchToView('courses'));
 document.getElementById('examBackButton').addEventListener('click', () => switchToView('courses'));
+document.getElementById('applicationsBackButton').addEventListener('click', () => switchToView('courses'));
+document.getElementById('applicationsView').addEventListener('click', event => {
+  const card = event.target.closest('[data-open-application]');
+  if (!card) return;
+  event.preventDefault();
+  switchToView(card.dataset.openApplication);
+});
+document.getElementById('gradeCalculatorBackButton').addEventListener('click', () => switchToView('applications'));
+document.getElementById('prerequisiteMapBackButton').addEventListener('click', () => switchToView('applications'));
+document.getElementById('gpaSemesterSelect').addEventListener('change', renderGpaCourseRows);
+document.getElementById('addGpaCourseButton').addEventListener('click', () => {
+  const code = document.getElementById('gpaCoursePicker').value;
+  if (!code) return;
+  const key = normalizeCode(code);
+  if (!gpaRows.includes(key)) gpaRows.push(key);
+  renderGpaCourseRows();
+});
+document.getElementById('gpaCourseRows').addEventListener('change', event => {
+  const select = event.target.closest('[data-gpa-grade]');
+  if (!select) return;
+  setCourseGrade(select.dataset.gpaGrade, select.value);
+  renderGpaCourseRows();
+  renderPrerequisiteMap();
+});
+document.getElementById('prerequisiteMap').addEventListener('change', event => {
+  const toggle = event.target.closest('[data-course-plan]');
+  if (toggle) {
+    updateCoursePlan(toggle.dataset.coursePlan, toggle.checked);
+    return;
+  }
+  const select = event.target.closest('[data-prerequisite-grade]');
+  if (!select) return;
+  setCourseGrade(select.dataset.prerequisiteGrade, select.value);
+  renderPrerequisiteMap();
+  renderGpaCourseRows();
+});
+window.addEventListener('popstate', renderRouteFromAddress);
+window.addEventListener('pagehide', () => { courseGrades = {}; gpaRows = []; });
+const stickyTopbar = document.querySelector('.topbar');
+let lastHeaderScrollY = Math.max(0, window.scrollY);
+window.addEventListener('scroll', () => {
+  const y = Math.max(0, window.scrollY);
+  const delta = y - lastHeaderScrollY;
+  if (y <= 80) {
+    stickyTopbar.classList.remove('is-hidden');
+    lastHeaderScrollY = y;
+  } else if (Math.abs(delta) >= 6) {
+    stickyTopbar.classList.toggle('is-hidden', delta > 0);
+    lastHeaderScrollY = y;
+  }
+}, { passive: true });
+window.addEventListener('pageshow', event => { if (event.persisted) clearGradeSession(); });
 window.addEventListener('scroll', () => {
   if (activeCourse || restoringScrollPosition || scrollSaveFrame) return;
   scrollSaveFrame = requestAnimationFrame(() => {
@@ -3995,15 +4472,6 @@ document.getElementById('themeToggle').addEventListener('click', () => {
 });
 
 document.getElementById('courseDetail').addEventListener('click', event => {
-  const archiveLink = event.target.closest('[data-course-archive]');
-  if (archiveLink) {
-    event.preventDefault();
-    archiveSearch.value = '';
-    archiveYearFilter.value = 'all';
-    switchToView('archive');
-    openStudyArchive();
-    return;
-  }
   const link = event.target.closest('[data-telegram-link]');
   if (!link) return;
   if (link.getAttribute('aria-disabled') === 'true') {
@@ -4032,7 +4500,15 @@ if (localStorage.getItem('campus-theme') === 'dark') {
 window.Campus?.setDark(document.body.classList.contains('theme-dark'));
 renderCatalog();
 renderExitExamGuide();
-if (allCoursesScrollY > 0) restoreScrollPosition(allCoursesScrollY);
+initializeApplications();
+registerUniqueVisitor();
+history.replaceState({ view: 'initial' }, '', window.location.pathname);
+renderRouteFromAddress();
+if (!document.getElementById('applicationsView').hidden) scrollToPositionImmediately(applicationsScrollY);
+else if (!document.getElementById('gradeCalculatorView').hidden) scrollToPositionImmediately(gradeCalculatorScrollY);
+else if (!document.getElementById('prerequisiteMapView').hidden) scrollToPositionImmediately(prerequisiteMapScrollY);
+else if (!document.getElementById('examView').hidden) scrollToPositionImmediately(exitExamScrollY);
+else if (!document.getElementById('homeView').hidden) scrollToPositionImmediately(allCoursesScrollY);
 
 const heroSlides = Array.from(document.querySelectorAll('.hero-slide'));
 if (heroSlides.length > 1) {

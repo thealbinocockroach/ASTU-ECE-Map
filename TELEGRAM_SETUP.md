@@ -6,7 +6,7 @@ The ECE app and web version read a public file catalog from a Cloudflare Worker.
 
 1. Your public archive already exists as **@ECEFilesArchive**. Anyone can view its posts.
 2. Since the earlier bot token was pasted into chat, revoke it in **@BotFather** and generate a replacement. Do not paste the new token into chat, the app, or a public message.
-3. Add the bot to **@ECEFilesArchive** as an administrator so it receives channel posts. It does not need permission to post, edit, or delete messages.
+3. Add the bot to **@ECEFilesArchive** and **@PPTsArchive** as an administrator so it receives posts from both channels. It does not need permission to post, edit, or delete messages.
 4. Post course materials in order. Start each course with a text-only heading containing its course code and title, for example:
 
    `ECEg 3202 | Introduction to Communication Systems`
@@ -17,7 +17,7 @@ The ECE app and web version read a public file catalog from a Cloudflare Worker.
 
 ## 2. Add the bot secrets and connect Telegram
 
-The Cloudflare Worker is already deployed at **https://ece-downloads.yidotakele.workers.dev** and its `FILES` binding is connected to the `ECE_FILES` KV namespace. It is configured for **@ECEFilesArchive**. The catalog endpoint currently returns an empty list until files are posted.
+The Cloudflare Worker is already deployed at **https://ece-downloads.yidotakele.workers.dev** and its `FILES` binding is connected to the `ECE_FILES` KV namespace. It is configured for **@ECEFilesArchive** and **@PPTsArchive**. The catalog endpoint currently returns an empty list until files are posted.
 
 In Cloudflare, open **Workers & Pages → ece-downloads → Settings → Variables and Secrets**. Add these as **Secrets** under the Production environment:
 
@@ -44,7 +44,7 @@ $plainWebhookSecret = [System.Net.NetworkCredential]::new('', $secureWebhookSecr
 $body = @{
   url = "$workerUrl/webhook"
   secret_token = $plainWebhookSecret
-  max_connections = 1
+  max_connections = 40
   allowed_updates = @('message', 'channel_post', 'edited_channel_post', 'callback_query')
 } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$botToken/setWebhook" -ContentType 'application/json' -Body $body
@@ -74,7 +74,18 @@ cd ..
 
 ## 4. Keep the catalog current
 
-Post each new course heading before its materials. The Worker indexes new and edited channel posts in order. In the bot, `/start` opens the course list; choosing a course shows its materials, and choosing a material sends it privately. On the website, **Open Course Archive** opens the bot on the selected course, while **Get file** opens the bot with the material's post ID. If this is the user's first time, they must press **Start** once and Telegram sends the requested material privately. The public channel remains available as the archive.
+The bot sends books from the static `telegram-worker/src/book-index.js` index.
+Each chat has its own background delivery queue. Telegram may still delay sends
+when its message limits are reached.
+
+To refresh the book index after adding books, save the JSON returned by the
+Worker's `/api/files` endpoint as `telegram-worker/catalog-snapshot.json`, then
+run `node telegram-worker/build-book-index.mjs` from the workspace root and
+deploy the Worker. Explicit slides and installers are excluded by the importer.
+Unlabelled PDF and ebook entries are treated as books. PPT and software delivery
+can be added separately when ready.
+
+Post each new course heading before its materials in the appropriate archive. The Worker indexes new and edited channel posts in order. In the bot, `/start` opens the course list; choosing a course shows its materials, and choosing a material sends it privately. On a course web page, **Get books** sends book files and **Get PPT** sends presentations privately through the bot. If this is the user's first time, they must press **Start** once and Telegram sends the requested material privately. The public channel remains available as the archive.
 
 The Telegram Bot API does not replay a channel's earlier history when a webhook is registered. Materials that were posted before this Worker version can only be added to the catalog if they are reposted after the new Worker is deployed, in the intended heading-then-material order.
 

@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f0e7">
   <title>ECE Map</title>
-  <link rel="stylesheet" href="styles.css?v=1.2.0">
+  <link rel="icon" type="image/png" href="/astu-seal.png">
+  <link rel="apple-touch-icon" href="/astu-seal.png">
+  <link rel="stylesheet" href="styles.css?v=1.7.15">
   <script src="telegram-config.js"></script>
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <a class="wordmark" href="#home" aria-label="ECE Map home"><img class="astu-seal" src="astu-seal.png" alt="Adama Science and Technology University logo"><span>ECE <b>MAP</b></span></a>
-      <button class="theme-toggle" id="themeToggle" aria-label="Switch colour theme"><span class="sun-icon">◐</span><span class="theme-label">DARK MODE</span></button>
+      <button class="theme-toggle" id="themeToggle" aria-label="Switch colour theme"><svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor"/></svg><span class="theme-label">DARK MODE</span></button>
     </header>
 
     <main id="homeView">
@@ -59,13 +61,11 @@
         <div class="curriculum-list" id="courseList"></div>
         <div class="empty-state" id="emptyState" hidden>No course matches that search. Try another title or code.</div>
       </section>
-      <footer class="site-footer"><span>ECE · COURSE GUIDE</span><span>COURSES · OUTLINES · STUDY FILES</span></footer>
     </main>
 
     <main id="detailView" class="detail-view" hidden>
       <button class="back-button" id="backButton">← <span>ALL COURSES</span></button>
       <div id="courseDetail"></div>
-      <footer class="site-footer"><span>ECE MAP</span><span>YOUR COURSE, IN ONE PLACE.</span></footer>
     </main>
     <main id="examView" class="detail-view" hidden>
       <button class="back-button" id="examBackButton">← <span>COURSE MAP</span></button>
@@ -84,8 +84,63 @@
         <p class="exam-intro">The framework groups the core courses by subject area. Each area’s question count follows its share of the selected core-course credits.</p>
         <div id="examGuide" class="exam-guide"></div>
       </section>
-      <section class="exam-access"><p class="eyebrow">ACCESS SUPPORT</p><h2 class="panel-title">Exam accommodations</h2><p>Candidates who need accommodations can request accessible formats such as Braille, large print, or audio, along with reader, scribe, screen-reader, magnification, or room support as appropriate. The framework recommends contacting the examination office at least two weeks ahead.</p></section>
       <footer class="site-footer"><span>ASTU · ECE</span><span>EXIT EXAM GUIDE</span></footer>
+    </main>
+    <main id="applicationsView" class="detail-view" hidden>
+      <button class="back-button" id="applicationsBackButton">← <span>COURSE MAP</span></button>
+      <section class="detail-hero applications-hero">
+        <p class="eyebrow">ECE · APPLICATIONS</p>
+        <h1 class="detail-title">Applications</h1>
+        <p class="detail-sub">Choose an application to get started.</p>
+      </section>
+      <section class="application-stats" aria-label="Website statistics" aria-live="polite">
+        <article class="application-stat-card"><span>UNIQUE VISITORS</span><strong id="siteVisitorCount">—</strong><small>One count per browser</small></article>
+        <article class="application-stat-card"><span>FILES SENT</span><strong id="fileDeliveryCount">—</strong><small>Telegram deliveries · download completion isn’t reported</small></article>
+      </section>
+      <section class="applications-section">
+        <div class="section-heading"><div><p class="eyebrow">YOUR TOOLS</p><h2>What do you need?</h2></div><span class="count-tag">02 APPS</span></div>
+        <div class="application-launch-grid">
+          <a class="application-launch-card" href="/applications/gpa-calculator" data-open-application="grade-calculator"><span class="application-card-code">01 · CALCULATOR</span><strong>GPA Calculator</strong><small>Calculate semester or cumulative GPA.</small><span class="card-arrow">↗</span></a>
+          <a class="application-launch-card" href="/applications/prerequisite-map" data-open-application="prerequisite-map"><span class="application-card-code">02 · CURRICULUM</span><strong>Prerequisite Map</strong><small>Explore course dependency trees.</small><span class="card-arrow">↗</span></a>
+        </div>
+      </section>
+      <footer class="site-footer"><span>ASTU · ECE</span><span>STUDENT APPLICATIONS</span></footer>
+    </main>
+    <main id="aboutView" class="detail-view" hidden>
+      <button class="back-button" id="aboutBackButton">← <span>COURSE MAP</span></button>
+      <section class="detail-hero applications-hero">
+        <p class="eyebrow">ECE · INFORMATION</p>
+        <h1 class="detail-title">About</h1>
+      </section>
+    </main>
+    <main id="gradeCalculatorView" class="detail-view" hidden>
+      <button class="back-button" id="gradeCalculatorBackButton">← <span>APPLICATIONS</span></button>
+      <section class="detail-hero applications-hero"><p class="eyebrow">APPLICATIONS · 01</p><h1 class="detail-title">GPA Calculator</h1><p class="detail-sub">Calculate semester or cumulative GPA.</p></section>
+      <section class="applications-section">
+        <div class="application-grid gpa-calculator-grid">
+          <article class="application-panel gpa-calculator-panel">
+            <h3>Calculate GPA</h3>
+            <p class="application-help">Add completed courses and grades. GPA is weighted by credit hours; pass/fail courses are excluded.</p>
+            <label class="application-label" for="gpaSemesterSelect">SEMESTER</label>
+            <select id="gpaSemesterSelect" class="application-select"><option value="all">All recorded courses</option></select>
+            <div id="gpaCourseRows" class="gpa-course-rows"></div>
+            <div class="gpa-add-row" id="gpaCourseAddControls"><select id="gpaCoursePicker" class="application-select" aria-label="Choose a course for GPA calculation"></select><button class="application-secondary" id="addGpaCourseButton" type="button">+ ADD COURSE</button></div>
+            <div class="grade-result gpa-result" aria-live="polite"><span id="semesterGpa">—</span><strong id="gpaCourseCount">No grades entered</strong><small id="gpaResultScope">Selected term · credit weighted</small></div>
+            <p class="application-source">Grading scale: <a href="https://www.astu.edu.et/Colleges/CoEEC/images/CoEEC_2025/ECE_Curriculum.pdf#page=20" target="_blank" rel="noopener noreferrer">ASTU ECE Curriculum (2024), Table 6</a></p>
+          </article>
+        </div>
+      </section>
+      <footer class="site-footer"><span>ASTU · ECE</span><span>GPA CALCULATOR</span></footer>
+    </main>
+    <main id="prerequisiteMapView" class="detail-view" hidden>
+      <button class="back-button" id="prerequisiteMapBackButton">← <span>APPLICATIONS</span></button>
+      <section class="detail-hero applications-hero"><p class="eyebrow">APPLICATIONS · 02</p><h1 class="detail-title">Prerequisite Map</h1><p class="detail-sub">Explore course requirements and how their dependency chains connect.</p></section>
+      <section class="applications-section prerequisite-section">
+        <div class="section-heading"><div><p class="eyebrow">02 · PREREQUISITE MAP</p><h2>Explore course prerequisites.</h2></div><span class="count-tag" id="prerequisiteStatusCount">77 COURSES</span></div>
+        <p class="application-help prerequisite-intro">Courses are arranged as prerequisite trees. Turn a course off to turn off its prerequisites, pre-prerequisites, and dependent courses. Turn it on to restore its prerequisite chain. Grade status is shown separately.</p>
+        <div id="prerequisiteMap" class="prerequisite-map"></div>
+      </section>
+      <footer class="site-footer"><span>ASTU · ECE</span><span>PREREQUISITE MAP</span></footer>
     </main>
     <main id="archiveView" class="detail-view" hidden>
       <button class="back-button" id="archiveBackButton">← <span>COURSE MAP</span></button>
@@ -106,14 +161,16 @@
       <footer class="site-footer"><span>ECE MAP</span><span>COURSES · BOOKS · MATERIALS</span></footer>
     </main>
     <nav class="bottom-nav" aria-label="Main navigation">
-      <a class="nav-link active" href="#courses" id="coursesNav"><span>01</span> COURSE MAP</a>
-      <a class="nav-link" href="#exit-exam" id="examNav"><span>02</span> EXIT EXAM GUIDE</a>
-      <a class="nav-link" href="#archive" id="archiveNav"><span>03</span> STUDY ARCHIVE</a>
+      <a class="nav-link active" href="#courses" id="coursesNav">COURSE MAP</a>
+      <a class="nav-link" href="#exit-exam" id="examNav">EXIT EXAM GUIDE</a>
       <span class="nav-foot">ASTU / ECE</span>
+      <a class="info-button" id="aboutNav" href="/about" aria-label="About" title="About"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v8M9 18h6M12 6v1"/></svg></a>
     </nav>
   </div>
   <script src="curriculum-details.js?v=1.1.0"></script>
   <script src="curriculum-details-user.js?v=1.1.0"></script>
-  <script src="app.js?v=1.3.0"></script>
+  <script src="curriculum-details-json.js?v=1.0.0"></script>
+  <script src="course-resources-json.js?v=1.0.0"></script>
+  <script src="app.js?v=1.9.2"></script>
 </body>
 </html>

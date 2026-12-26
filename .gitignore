@@ -1,6 +1,16 @@
 .gradle/
+.kotlin/
 **/build/
 local.properties
 .idea/
 *.iml
-
+tmp/
+.wrangler/
+**/.wrangler/
+.vercel/
+**/.vercel/
+node_modules/
+.env
+.env.*
+*.jks
+*.keystore
